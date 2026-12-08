@@ -21,6 +21,10 @@ export interface RunResult {
   /** The same before declared deviations were credited, when any were (rescore). */
   measured?: number;
   mode: 'placed' | 'conformity' | 'audit' | 'parity';
+  /** Set when the words were not compared (`match: layout`), so nobody reports it as a copy match. */
+  layout?: true;
+  /** How each side was brought to the state compared, and the region read, when not the whole page. */
+  setup?: { design?: string; build?: string };
   provenance: Provenance;
   /** Below 0.5 confidence, or conformity mode: the result is indicative. */
   indicative: boolean;
@@ -82,7 +86,13 @@ export function formatText(r: RunResult, max = 8, resultPath = '.faithful/last.j
   // ledger that grew to cover everything is visible in the one line everybody reads.
   const measured = r.measured !== undefined ? ` (${Math.floor(r.measured)}% before declared deviations)` : '';
   const match = r.mode === 'audit' || r.mode === 'parity' ? '' : ` · ${Math.floor(r.score)}% match${measured}`;
-  const head = `faithful ${verdict} ${counts}${match}${notes} · ${r.mode}${r.indicative ? ' (indicative)' : ''} · ${r.provenance.format}`;
+  const how = r.layout ? ' · layout (copy not compared)' : '';
+  // Which screen and region were compared travels WITH the verdict: the line is what gets
+  // pasted as proof, and a pass on the wrong screen reads exactly like a pass on the right one.
+  const d = r.setup?.design;
+  const b = r.setup?.build;
+  const at = d || b ? ` · at ${d === b ? d : `design ${d ?? 'page'} / build ${b ?? 'page'}`}` : '';
+  const head = `faithful ${verdict} ${counts}${match}${notes} · ${r.mode}${how}${r.indicative ? ' (indicative)' : ''} · ${r.provenance.format}${at}`;
   // Errors and warnings are listed; notes (an overall offset, a fault the design has too) are
   // counted by kind in one line. A passing run with forty inherited notes is still two lines.
   const act = r.findings.filter((f) => f.severity !== 'info');

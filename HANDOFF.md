@@ -8,7 +8,7 @@ what to do next, in order.
 
 - **Code:** `main` on GitHub at [appadmin-oss/faithful](https://github.com/appadmin-oss/faithful).
   Apache-2.0, copyright 2026 Afrovanguard (`LICENSE`, `NOTICE`).
-- **Health:** `pnpm install && pnpm check` → lint clean, build, 130 tests, selftest — all green.
+- **Health:** `pnpm install && pnpm check` → lint clean, build, 166 tests, selftest — all green.
   Node 22.12+ and any Chromium (`node packages/cli/dist/bin.js doctor` says which it found).
 - **Not published to npm.** The scope `@faithful` must be created on npmjs.com first. The
   unscoped name `faithful` belongs to an unrelated package: never tell anyone to run
@@ -30,6 +30,7 @@ what to do next, in order.
 | `parity --before <a> --after <b>` | Refactor/redesign: every link, button, form field name, landmark, route still there; looks ignored; renames flagged; self-check plants a loss before trusting itself | `fixtures/parity/` (a re-skin passes, four planted losses caught); `packages/core/test/parity.test.ts` |
 | Six Agent Skills | `faithful`, `faithful-implement-design`, `faithful-ui-quality`, `faithful-safe-redesign`, `faithful-ui-copy`, `faithful-design-handoff` in `packages/cli/skills/`; installed by `init` (`--skills a,b` for a subset) | `packages/cli/test/skills.test.ts` (spec limits, a proving command, no `npx faithful`) |
 | `outline`, `spec`, `explain`, `guard`, `selftest`, `formats`, `doctor`, `init` | See `README.md` | `packages/cli/test/bin.test.ts` |
+| States, scope, sign-in, match level | `verify --design-state/--build-state` run steps (`#hash`, click, hover, wait) after load; `--design-scope/--build-scope` read one region with boxes relative to it; `--auth` loads Playwright storage state; `--match layout` pairs text by slot and skips the words. A step or scope that fails is exit 2, naming it | `packages/core/test/states.test.ts`, `packages/browser/test/capture.test.ts` (states and regions), `packages/cli/test/bin.test.ts` |
 | MCP server (`@faithful/mcp`) | Six tools: outline, verify, audit, parity, explain, guard | `packages/mcp/test/stdio.test.ts` (real stdio) |
 
 Every detector was broken on purpose and its test watched to fail. Keep doing that
@@ -117,8 +118,8 @@ then breadth.
    844 under 600px, for `expand: "fill"`; else `h`), titled from `title`; `verify --screen <id>`,
    stopping with the list of ids when several boards and no filter. Add the design-system
    tokens reader (`{name, value, usage}` lists, per-theme values) beside it.
-7. **Verify match levels**, after Applitools: `--match strict|layout|ignore-colors`, so a
-   deliberate restyle can be checked for layout alone.
+7. ~~**Verify match levels**~~ — `--match layout` shipped (below). `ignore-colors` is still
+   open: a deliberate restyle checked for layout alone.
 8. **Audit tuning from the community research:**
    - side-stripe borders only on rows of 3+ sibling cards (today any box — `sideStripes`);
    - dead links (`href="#"`, `javascript:void(0)`), internal links that 404, missing `#id`s;
@@ -154,8 +155,30 @@ then breadth.
 - `KINDS` (`packages/core/src/findings.ts`) is a public vocabulary: add, never rename.
 - The compact report has a token ceiling test; detail belongs behind `explain`.
 - The skills are the single copy in `packages/cli/skills/`; the npm package ships that folder.
+- `--match layout` skips composites (split/merge text) on purpose: with the words ignored, a
+  split is indistinguishable from two slots. It pairs by `slotCost` in `match.ts`; a pair above
+  `SLOT_MAX_COST` is missing + extra, never a forced match.
+- Layout slots are refused when more than a sixth of the screen apart or more than one
+  type-scale step different (`SLOT_MIN_SHAPE` 0.74: one step of a 1.333 scale passes, two of
+  1.2 do not). Each refusal is a pair a real run forced and then reported as wrong colour and
+  size. Similar WORDS still pair first, at any distance, so layout never pairs less than strict.
+- A scoped region that scrolls is as tall as its `scrollHeight`, and boxes are measured from
+  its content origin (scroll offset and border included); `pageWidth` makes the frame rule
+  judge against the region, not the viewport.
+- First dogfood (MAM's prototype Today vs its live instructor Home, signed in): the prototype
+  has no `<main>` — find the real content pane in the rendered DOM, not in the source, whose
+  `<main>` tags were inside template strings. A failed step now says whether nothing matched
+  or something matched but stayed hidden; it used to print the step as JSON after 30s.
+- A scope that matches nothing, or a step that fails, must stay exit 2. Comparing an empty
+  region, or the screen before the click, "passes" against nothing and reads as proof.
 
 ## Research behind it
+
+States, scope, sign-in and match level came from: BackstopJS scenarios (`clickSelector`,
+`hoverSelector`, `readySelector`, `selectors`), Percy's `scope`, Playwright's `storageState`,
+and Applitools' match levels (Strict / Layout). The next step in that line is DCGen's
+divide-and-conquer (arXiv 2406.16386): verify a page region by region, so one wrong card is
+reported against its card rather than as a cascade of position findings below it.
 
 `docs/research/agentic-tools.md` (what makes agent tools effective). The later research —
 slop tells and their detectors, UX checks beyond axe, community complaints about AI-built UIs,

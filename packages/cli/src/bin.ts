@@ -37,6 +37,9 @@ import { init } from './init.js';
 const HELP = `faithful — prove a build matches its design
 
   faithful verify <design> --build <url|file> [--viewports 1440x900,390x844] [--also <tokens|copy|DESIGN.md>…] [--format text|json] [--max 8]
+      [--state|--design-state|--build-state "#hash; click:<css>; wait:<css|ms>"]   reach the screen to compare
+      [--scope|--design-scope|--build-scope <css>]   compare one region, e.g. the content pane
+      [--auth storage-state.json]   a build behind a sign-in    [--match layout]   live data: do not compare the words
   faithful audit <url|file> [--viewports …] judge a page with no design: layout faults, readability, AI-slop tells
   faithful parity --before <a> --after <b>  after a refactor or redesign: can users still do everything they could?
   faithful outline <design|folder>         what a design contains, in a few lines
@@ -71,6 +74,14 @@ async function main(argv: string[]): Promise<number> {
       config: { type: 'string', short: 'c' },
       all: { type: 'boolean', default: false },
       'update-baseline': { type: 'boolean', default: false },
+      state: { type: 'string' },
+      'design-state': { type: 'string' },
+      'build-state': { type: 'string' },
+      scope: { type: 'string' },
+      'design-scope': { type: 'string' },
+      'build-scope': { type: 'string' },
+      auth: { type: 'string' },
+      match: { type: 'string' },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
@@ -88,6 +99,14 @@ async function main(argv: string[]): Promise<number> {
       const opts: Parameters<typeof verify>[0] = { design, build: v.build, config: cfg };
       if (v.viewports) opts.viewports = v.viewports;
       if (v.also?.length) opts.also = v.also;
+      if (v.state) opts.state = v.state;
+      if (v['design-state']) opts.designState = v['design-state'];
+      if (v['build-state']) opts.buildState = v['build-state'];
+      if (v.scope) opts.scope = v.scope;
+      if (v['design-scope']) opts.designScope = v['design-scope'];
+      if (v['build-scope']) opts.buildScope = v['build-scope'];
+      if (v.auth) opts.auth = v.auth;
+      if (v.match) opts.match = v.match as 'strict' | 'layout';
       const run = await verify(opts);
       console.log(
         v.format === 'json' ? JSON.stringify(formatCompact(run, max)) : formatText(run, max, `${OUT_DIR}/last.json`),

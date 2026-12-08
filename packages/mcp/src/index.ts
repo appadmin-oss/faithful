@@ -63,6 +63,20 @@ export function createServer(cwd = process.cwd()): McpServer {
           .optional()
           .describe('Extra sources checked for conformity: tokens, copy deck, DESIGN.md'),
         max: z.number().int().min(1).max(50).optional().describe('Findings listed (default 8)'),
+        state: z.string().optional().describe('Steps for both sides: "#hash; click:<css>; wait:<css|ms>"'),
+        designState: z
+          .string()
+          .optional()
+          .describe('Steps for the design only, e.g. "#teach/today" in a one-page prototype'),
+        buildState: z.string().optional().describe('Steps for the build only'),
+        scope: z.string().optional().describe('Compare only inside this CSS selector, on both sides'),
+        designScope: z.string().optional().describe('Region of the design, e.g. "main"'),
+        buildScope: z.string().optional().describe('Region of the build, e.g. "#main"'),
+        auth: z.string().optional().describe('Playwright storageState JSON for a build behind a sign-in'),
+        match: z
+          .enum(['strict', 'layout'])
+          .optional()
+          .describe('"layout" when the build shows live data: words are not compared'),
       }),
       outputSchema: z
         .object({
@@ -75,7 +89,21 @@ export function createServer(cwd = process.cwd()): McpServer {
         .passthrough(),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
-    async ({ design, build, viewports, also, max }) =>
+    async ({
+      design,
+      build,
+      viewports,
+      also,
+      max,
+      state,
+      designState,
+      buildState,
+      scope,
+      designScope,
+      buildScope,
+      auth,
+      match,
+    }) =>
       guarded(async () => {
         const run = await verify({
           design,
@@ -84,6 +112,14 @@ export function createServer(cwd = process.cwd()): McpServer {
           config: await loadConfig(cwd),
           ...(viewports ? { viewports } : {}),
           ...(also?.length ? { also } : {}),
+          ...(state ? { state } : {}),
+          ...(designState ? { designState } : {}),
+          ...(buildState ? { buildState } : {}),
+          ...(scope ? { scope } : {}),
+          ...(designScope ? { designScope } : {}),
+          ...(buildScope ? { buildScope } : {}),
+          ...(auth ? { auth } : {}),
+          ...(match ? { match } : {}),
         });
         return {
           ...text(formatText(run, max ?? 8, `${OUT_DIR}/last.json`)),

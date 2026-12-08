@@ -159,6 +159,8 @@ that proves it was done:
 
 ```
 faithful verify <design> --build <url|file> [--viewports 1440x900,390x844] [--also <tokens|copy|DESIGN.md>…] [--format text|json] [--max 8]
+               [--state|--design-state|--build-state "<#hash; click: sel; hover: sel; wait: sel|ms>"]
+               [--scope|--design-scope|--build-scope <selector>] [--auth storage.json] [--match strict|layout]
 faithful audit <url|file> [--viewports …]  judge a page with no design
 faithful parity --before <a> --after <b> [--pages /,/x]  after a refactor or redesign: nothing lost
 faithful outline <design|folder>       what a design contains, in a few lines
@@ -173,6 +175,28 @@ faithful init                          config, agent skill and AGENTS.md block
 
 Exit codes: **0** pass, **1** fail (fix the build), **2** the call itself was wrong (a typo, a
 missing file). A script that cannot tell a failing build from a typo loops on the typo.
+
+### Real builds: screens, regions, sign-in, live data
+
+A prototype is often one page holding every screen behind a switcher, wrapped in chrome the
+product will never have; the build is an app behind a sign-in showing real records. Four
+options get both sides to the same thing before anything is compared:
+
+- **States** (after BackstopJS's scenario steps): `--design-state "#teach/today; click:
+  [data-tab=plan]; wait: .ready"` runs steps after load — `#hash`, `click:`, `hover:`,
+  `wait: <selector|ms>`. A step that cannot be done stops the run, naming it (exit 2):
+  comparing the wrong screen silently is worse than not comparing.
+- **Scope** (after Percy and BackstopJS selectors): `--design-scope main` reads one region,
+  with boxes measured from its corner, so a prototype's menu and an app's shell are not
+  counted as missing or extra. A selector that matches nothing is exit 2.
+- **Sign-in** (Playwright storage state): `--auth state.json`, saved once with
+  `page.context().storageState({ path })`.
+- **Match level** (after Applitools' Layout level): `--match layout` pairs text by slot —
+  position, size, type — and leaves the words alone, so live data can be checked against a
+  design drawn with sample data. Geometry, type and colour are still judged, a missing slot
+  is still missing, and the verdict line says the copy was not compared.
+
+The MCP tool `faithful_verify` takes the same options.
 
 ### Advance, don't copy blindly
 

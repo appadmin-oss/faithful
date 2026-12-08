@@ -127,3 +127,70 @@ describe('capture', () => {
     expect(kinds).toEqual(['color', 'position', 'text']);
   });
 });
+
+describe('capture: states and regions', () => {
+  // A one-page prototype: the screen shown depends on the hash, like a design that holds
+  // every screen behind a view switcher.
+  const spa = page(
+    `<aside style="position:fixed;left:0;top:0;width:200px;height:600px;background:#eee">Menu</aside>
+     <main id="main" style="margin-left:240px;padding-top:30px"></main>
+     <script>
+       const draw = () => { document.getElementById('main').innerHTML = location.hash === '#b'
+         ? '<h1 style="margin:0">Screen B</h1><button id="more">More</button>'
+         : '<h1 style="margin:0">Screen A</h1>'; };
+       addEventListener('hashchange', draw); draw();
+       document.addEventListener('click', (e) => { if (e.target.id === 'more')
+         document.getElementById('main').insertAdjacentHTML('beforeend', '<p class="late">Opened</p>'); });
+     </script>`,
+  );
+
+  it('reaches the screen named by the steps before reading', async () => {
+    const s = await r.capture({ html: spa, steps: [{ hash: '#b' }, { click: '#more' }, { wait: '.late' }] }, vp, 's');
+    const t = s.elements.filter((e) => e.kind === 'text').map((e) => e.text);
+    expect(t).toContain('Screen B');
+    expect(t).toContain('Opened');
+    expect(t).not.toContain('Screen A');
+  });
+
+  it('reads only the region, with boxes relative to it', async () => {
+    const s = await r.capture({ html: spa, scope: '#main' }, vp, 's');
+    const t = s.elements.filter((e) => e.kind === 'text');
+    expect(t.map((e) => e.text)).toEqual(['Screen A']);
+    // The same heading read from the whole page sits 240px further right: the region's
+    // own left edge. Boxes are measured from the region, not the page.
+    const whole = await r.capture({ html: spa }, vp, 's');
+    const h = whole.elements.find((e) => e.kind === 'text' && e.text === 'Screen A');
+    expect(t[0]?.box?.x).toBeCloseTo((h?.box?.x ?? 0) - 240, 0);
+    expect(t[0]?.box?.y).toBeCloseTo(h?.box?.y ?? -1, 0);
+    expect(whole.elements.some((e) => e.kind === 'text' && e.text === 'Menu')).toBe(true);
+  });
+
+  it('reads a scrolling region whole: content below its fold, and the height it scrolls to', async () => {
+    const shell = page(
+      `<aside style="position:fixed;left:0;top:0;width:256px;height:100%">Menu</aside>
+       <div class="scroll" style="position:fixed;left:256px;top:56px;right:0;bottom:0;overflow:auto">
+         <div style="height:1500px;background:#f6f1ea"><p style="margin:0;padding-top:1400px">Far down</p></div>
+       </div>`,
+    );
+    const s = await r.capture({ html: shell, scope: '.scroll' }, vp, 's');
+    expect(s.elements.some((e) => e.kind === 'text' && e.text === 'Far down')).toBe(true);
+    expect(s.pageHeight).toBeGreaterThanOrEqual(1500);
+    expect(s.pageWidth).toBe(vp.width - 256);
+  });
+
+  it('stops, naming the step, when a step cannot be done', async () => {
+    await expect(r.capture({ html: spa, steps: [{ click: '#nope' }] }, vp, 's', { timeoutMs: 1500 })).rejects.toThrow(
+      'step 1 (click #nope) failed: nothing on the page matches "#nope"',
+    );
+    // Present but hidden: a state the earlier steps did not reach, not a wrong selector.
+    await expect(
+      r.capture({ html: page('<p hidden class="later">x</p>'), steps: [{ wait: '.later' }] }, vp, 's', {
+        timeoutMs: 1500,
+      }),
+    ).rejects.toThrow('step 1 (wait .later) failed: ".later" matches 1 element, none visible and ready in time');
+  });
+
+  it('stops when the region does not exist, rather than comparing an empty page', async () => {
+    await expect(r.capture({ html: spa, scope: '#absent' }, vp, 's')).rejects.toThrow(/matches nothing/);
+  });
+});

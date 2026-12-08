@@ -15,20 +15,24 @@ import {
   compareScreens,
   countViolations,
   DEFAULT_CONFIG,
+  describeSteps,
   type FaithfulConfig,
   inventoryOf,
   langOf,
   mergeViewports,
   normHref,
   parseDeviations,
+  parseSteps,
   pickAdapter,
   type ReadContext,
+  type RenderTarget,
   type RunResult,
   ratchet,
   rescore,
   resolveConfig,
   type ScreenResult,
   type SourceInput,
+  StepError,
   scanFile,
   scoreAudit,
   selfCheck,
@@ -68,6 +72,30 @@ export function parseViewports(s: string | undefined, fallback: Viewport[]): Vie
   });
 }
 
+/** What brings one side to the state compared: see `RenderTarget`. */
+export type Prep = Pick<RenderTarget, 'steps' | 'scope' | 'storageState'>;
+
+/**
+ * One side's preparation from the options. Steps are parsed here, before a browser starts, so
+ * a typo is exit 2 (a bad call), not a run that compared the wrong screen.
+ */
+export function prepOf(state?: string, scope?: string, auth?: string): Prep {
+  const p: Prep = {};
+  try {
+    const steps = parseSteps(state);
+    if (steps.length) p.steps = steps;
+  } catch (e) {
+    if (e instanceof StepError) throw new FaithfulError(e.message);
+    throw e;
+  }
+  if (scope?.trim()) p.scope = scope.trim();
+  if (auth) {
+    if (!existsSync(auth)) throw new FaithfulError(`sign-in state not found: ${auth} (a Playwright storageState JSON)`);
+    p.storageState = resolve(auth);
+  }
+  return p;
+}
+
 /** One browser for the whole run, launched only if something needs it. */
 export class Session {
   private renderer: Promise<Renderer> | null = null;
@@ -79,10 +107,12 @@ export class Session {
     return this.renderer;
   }
 
-  context(viewports: Viewport[]): ReadContext {
+  /** `prep` is laid over every target this context renders: the steps, region and sign-in of one side. */
+  context(viewports: Viewport[], prep: Prep = {}): ReadContext {
     return {
       viewports,
-      render: async (target, vp, id) => (await this.browser()).capture(target, vp, id, { ignore: this.config.ignore }),
+      render: async (target, vp, id) =>
+        (await this.browser()).capture({ ...target, ...prep }, vp, id, { ignore: this.config.ignore }),
       readFile: (p) => readFile(p, 'utf8'),
       exists: async (p) => existsSync(p),
       warn: (m) => this.warnings.push(m),
@@ -118,12 +148,13 @@ export async function readDesign(
   session: Session,
   viewports: Viewport[],
   adapters: Adapter[] = ADAPTERS,
+  prep: Prep = {},
 ): Promise<FaithfulSpec> {
   const src = await input(path);
   const pick = pickAdapter(adapters, src);
   if (!pick)
     throw new FaithfulError(`no reader understands ${path}. Formats: ${adapters.map((a) => a.name).join(', ')}`);
-  return pick.adapter.read(src, session.context(viewports));
+  return pick.adapter.read(src, session.context(viewports, prep));
 }
 
 export interface VerifyOptions {
@@ -134,7 +165,24 @@ export interface VerifyOptions {
   also?: string[];
   config?: FaithfulConfig;
   cwd?: string;
+  /**
+   * Steps bringing each side to the state compared: `#hash; click:<css>; wait:<css|ms>`.
+   * `state` is both sides; `designState` / `buildState` one side, run after `state`.
+   */
+  state?: string;
+  designState?: string;
+  buildState?: string;
+  /** Read only this region (the content pane, not the app chrome). `scope` is both sides. */
+  scope?: string;
+  designScope?: string;
+  buildScope?: string;
+  /** A Playwright storageState JSON for the build: compare a page behind a sign-in. */
+  auth?: string;
+  /** `layout`: pair and judge geometry, type and colour; do not compare the words (live data). */
+  match?: 'strict' | 'layout';
 }
+
+const joinSteps = (...xs: Array<string | undefined>): string => xs.filter((x) => x?.trim()).join(';');
 
 /**
  * Compare a build with a design. Placed comparison per design screen at its own viewport;
@@ -142,11 +190,18 @@ export interface VerifyOptions {
  * Extra sources add conformity checks to a placed run.
  */
 export async function verify(o: VerifyOptions): Promise<RunResult> {
-  const cfg = o.config ?? (await loadConfig(o.cwd));
+  const cfg = structuredClone(o.config ?? (await loadConfig(o.cwd)));
+  if (o.match) {
+    if (o.match !== 'strict' && o.match !== 'layout')
+      throw new FaithfulError(`--match must be strict or layout, not ${o.match}`);
+    cfg.match = o.match;
+  }
+  const dPrep = prepOf(joinSteps(o.state, o.designState), o.designScope ?? o.scope);
+  const bPrep = prepOf(joinSteps(o.state, o.buildState), o.buildScope ?? o.scope, o.auth);
   const session = new Session(cfg);
   try {
     const vps = parseViewports(o.viewports, cfg.viewports);
-    const design = await readDesign(o.design, session, vps);
+    const design = await readDesign(o.design, session, vps, ADAPTERS, dPrep);
     const extra: Inventory[] = [];
     for (const a of o.also ?? []) {
       const s = await readDesign(a, session, vps);
@@ -154,7 +209,7 @@ export async function verify(o: VerifyOptions): Promise<RunResult> {
       for (const sc of s.screens) extra.push(inventoryOf(sc));
       design.provenance.warnings.push(...s.provenance.warnings.map((w) => `${a}: ${w}`));
     }
-    const ctx = session.context(vps);
+    const ctx = session.context(vps, bPrep);
     const buildTarget = isUrl(o.build)
       ? { url: o.build }
       : { html: await readFile(o.build, 'utf8'), baseDir: resolve(o.build, '..') };
@@ -190,6 +245,12 @@ export async function verify(o: VerifyOptions): Promise<RunResult> {
     }
     await withDeviations(results, o.cwd);
     const run = summarise(results, design.provenance, placed.length ? 'placed' : 'conformity', cfg.passScore);
+    if (cfg.match === 'layout') run.layout = true;
+    const dSet = describeSteps(dPrep.steps, dPrep.scope);
+    const bSet =
+      describeSteps(bPrep.steps, bPrep.scope) +
+      (bPrep.storageState ? `${bPrep.steps || bPrep.scope ? ' › ' : ''}signed in` : '');
+    if (dSet || bSet) run.setup = { ...(dSet ? { design: dSet } : {}), ...(bSet ? { build: bSet } : {}) };
     await save(run, o.cwd);
     return run;
   } finally {

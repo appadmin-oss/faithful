@@ -39,6 +39,12 @@ export interface FaithfulConfig {
   minTarget: number;
   /** Selectors whose subtree is not compared (live data, ads, clocks). */
   ignore: string[];
+  /**
+   * `strict` compares everything. `layout` (after Applitools' match levels) pairs text by
+   * where it sits and how big it is, and does not compare the words: for a build that shows
+   * live data where the design shows sample data. Geometry, type and colour are still judged.
+   */
+  match: 'strict' | 'layout';
   /** Score at or above which a run with no errors passes. */
   passScore: number;
   /** How many findings the compact report shows before "+N more". */
@@ -62,6 +68,7 @@ export const DEFAULT_CONFIG: FaithfulConfig = {
   },
   minTarget: 24,
   ignore: [],
+  match: 'strict',
   passScore: 90,
   maxFindings: 8,
   guards: {
@@ -107,6 +114,8 @@ export function resolveConfig(user: unknown): FaithfulConfig {
   const cfg = merge(structuredClone(DEFAULT_CONFIG) as unknown as Json, user, '') as unknown as FaithfulConfig;
   if (cfg.tolerances.colorPass > cfg.tolerances.colorFail)
     throw new ConfigError('tolerances.colorPass must not exceed colorFail');
+  if (cfg.match !== 'strict' && cfg.match !== 'layout')
+    throw new ConfigError(`match must be "strict" or "layout", not "${cfg.match}"`);
   if (!cfg.viewports.length) throw new ConfigError('viewports cannot be empty');
   for (const v of cfg.viewports) {
     if (!(v.width > 0 && v.height > 0)) throw new ConfigError(`viewport ${v.name} needs a positive width and height`);

@@ -40,6 +40,55 @@ describe('faithful (bin)', () => {
     expect(run(d, 'frobnicate').code).toBe(2);
   }, 120_000);
 
+  it('reaches a screen, reads a region, matches on layout, and refuses a bad setup with 2', () => {
+    const d = tmp();
+    // A one-page prototype with a menu the build does not have, and the screen behind a hash.
+    writeFileSync(
+      join(d, 'proto.html'),
+      `<!doctype html><html><body style="margin:0;font:16px sans-serif">
+       <nav style="position:fixed;left:0;top:0;width:200px">Prototype menu</nav>
+       <main id="m" style="margin-left:300px"></main>
+       <script>const draw=()=>{document.getElementById('m').innerHTML=location.hash==='#plans'
+         ?'<h1 style="margin:40px;color:#10292c">Choose your plan</h1><p style="margin:0 40px">Cancel any time.</p>'
+         :'<h1>Welcome</h1>'};addEventListener('hashchange',draw);draw();</script></body></html>`,
+    );
+    writeFileSync(join(d, 'build.html'), page('Choose your plan'));
+    writeFileSync(join(d, 'live.html'), page('Choose a plan'));
+    const vp = ['--viewports', '800x600'];
+    const ok = run(
+      d,
+      'verify',
+      'proto.html',
+      '--build',
+      'build.html',
+      '--design-state',
+      '#plans',
+      '--design-scope',
+      '#m',
+      ...vp,
+    );
+    expect(ok.out).toMatch(/^faithful PASS/);
+    expect(ok.out.split('\n')[0]).toMatch(/ · at design #plans › in #m \/ build page$/);
+    expect(ok.code).toBe(0);
+    const wrong = run(d, 'verify', 'proto.html', '--build', 'build.html', '--design-scope', '#m', ...vp);
+    expect(wrong.code).toBe(1); // without the step it compares the Welcome screen
+
+    // Sample copy in the design, live copy in the build: strict fails, layout passes and says so.
+    expect(run(d, 'verify', 'build.html', '--build', 'live.html', ...vp).code).toBe(1);
+    const lay = run(d, 'verify', 'build.html', '--build', 'live.html', '--match', 'layout', ...vp);
+    expect(lay.code).toBe(0);
+    expect(lay.out).toContain('layout (copy not compared)');
+
+    const bad = run(d, 'verify', 'proto.html', '--build', 'build.html', '--design-state', '#plans; tap: .x', ...vp);
+    expect(bad.code).toBe(2);
+    expect(bad.err + bad.out).toMatch(/tap: \.x/);
+    expect(run(d, 'verify', 'proto.html', '--build', 'build.html', '--auth', 'nope.json', ...vp).code).toBe(2);
+    expect(run(d, 'verify', 'proto.html', '--build', 'build.html', '--match', 'loose', ...vp).code).toBe(2);
+    const gone = run(d, 'verify', 'proto.html', '--build', 'build.html', '--scope', '#absent', ...vp);
+    expect(gone.code).toBe(2);
+    expect(gone.err + gone.out).toMatch(/#absent/);
+  }, 180_000);
+
   it('selftest: every guard rule and the comparison catch their planted faults', () => {
     const r = run(tmp(), 'selftest');
     expect(r.code).toBe(0);

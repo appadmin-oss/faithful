@@ -29,14 +29,18 @@ export interface RawPage {
   elements: RawElement[];
   regions: Array<{ id: string; name: string; box: { x: number; y: number; w: number; h: number } }>;
   pageHeight: number;
+  /** Set only for a scoped read: the region's width, which is the "page" a frame fills. */
+  pageWidth?: number;
   truncated: boolean;
   /** Families named in font-family that the page asked for, and which it could not load. */
   fontsFailed: string[];
   /** Every family declared with @font-face. */
   fontFaces: string[];
+  /** `scope` was asked for and matched nothing. */
+  scopeMissing?: boolean;
 }
 
-export function extractPage(opts: { ignore: string[]; max: number }): RawPage {
+export function extractPage(opts: { ignore: string[]; max: number; scope?: string }): RawPage {
   const SKIP = new Set([
     'SCRIPT',
     'STYLE',
@@ -54,10 +58,28 @@ export function extractPage(opts: { ignore: string[]; max: number }): RawPage {
     'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=option],[tabindex]:not([tabindex="-1"])';
   const LANDMARK =
     'header,nav,main,footer,aside,form[aria-label],section[aria-label],section[aria-labelledby],[role=banner],[role=navigation],[role=main],[role=contentinfo],[role=complementary],[role=region],[role=dialog]';
-  const sx = window.scrollX;
-  const sy = window.scrollY;
+  /* A scope reads one region (the content pane, not the app's chrome) with boxes relative to
+     the region's own top-left, so a design's main column and a build's line up even when the
+     two shells around them differ. Outside it is ignored, like an ignore selector. */
+  const root = opts.scope ? document.querySelector(opts.scope) : null;
+  if (opts.scope && !root)
+    return {
+      elements: [],
+      regions: [],
+      pageHeight: 0,
+      truncated: false,
+      fontsFailed: [],
+      fontFaces: [],
+      scopeMissing: true,
+    };
+  const rootBox = root ? root.getBoundingClientRect() : null;
+  // Inside a region that scrolls (an app shell's content pane), a box is measured from the
+  // region's content origin, so its own scroll position does not move what was read.
+  const sx = rootBox && root ? root.scrollLeft - rootBox.left - root.clientLeft : window.scrollX;
+  const sy = rootBox && root ? root.scrollTop - rootBox.top - root.clientTop : window.scrollY;
   const ignored = opts.ignore.length ? Array.from(document.querySelectorAll(opts.ignore.join(','))) : [];
-  const isIgnored = (el: Element) => ignored.some((i) => i === el || i.contains(el));
+  const isIgnored = (el: Element) =>
+    (root !== null && !root.contains(el)) || ignored.some((i) => i === el || i.contains(el));
 
   const ids = new Map<Element, string>();
   const cssPath = (el: Element): string => {
@@ -336,15 +358,17 @@ export function extractPage(opts: { ignore: string[]; max: number }): RawPage {
     }
   }
 
-  const regions = Array.from(document.querySelectorAll(LANDMARK)).map((lm) => {
-    const name =
-      lm.getAttribute('aria-label') ??
-      (lm.getAttribute('aria-labelledby')
-        ? document.getElementById(lm.getAttribute('aria-labelledby') ?? '')?.textContent?.trim()
-        : undefined) ??
-      lm.tagName.toLowerCase();
-    return { id: cssPath(lm), name: name ?? lm.tagName.toLowerCase(), box: toBox(lm.getBoundingClientRect()) };
-  });
+  const regions = Array.from(document.querySelectorAll(LANDMARK))
+    .filter((lm) => !root || root.contains(lm))
+    .map((lm) => {
+      const name =
+        lm.getAttribute('aria-label') ??
+        (lm.getAttribute('aria-labelledby')
+          ? document.getElementById(lm.getAttribute('aria-labelledby') ?? '')?.textContent?.trim()
+          : undefined) ??
+        lm.tagName.toLowerCase();
+      return { id: cssPath(lm), name: name ?? lm.tagName.toLowerCase(), box: toBox(lm.getBoundingClientRect()) };
+    });
 
   const failed: string[] = [];
   const faces: string[] = [];
@@ -361,7 +385,12 @@ export function extractPage(opts: { ignore: string[]; max: number }): RawPage {
   return {
     elements: out,
     regions,
-    pageHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight),
+    // A region that scrolls is as tall as what it scrolls to, not the box that clips it.
+    pageHeight:
+      rootBox && root
+        ? Math.max(rootBox.height, root.scrollHeight)
+        : Math.max(document.documentElement.scrollHeight, document.body.scrollHeight),
+    ...(rootBox ? { pageWidth: rootBox.width } : {}),
     truncated: out.length >= opts.max,
     fontsFailed: [...new Set(failed)],
     fontFaces: [...new Set(faces)],

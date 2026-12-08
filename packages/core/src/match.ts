@@ -123,7 +123,30 @@ function composites(wholes: DesignElement[], parts: DesignElement[]) {
   return found;
 }
 
-export function matchElements(design: DesignElement[], build: DesignElement[], viewport: Viewport): MatchResult {
+export interface MatchOptions {
+  /**
+   * `ignore`: the words are data, not design (sample data in the design, live data in the
+   * build). Text that is not identical pairs by place, size and kind instead of by likeness,
+   * and split/joined detection is off, because it reads the words.
+   */
+  copy?: 'compare' | 'ignore';
+}
+
+/** Above this cost, in `copy: 'ignore'`, two texts are not the same slot. */
+export const SLOT_MAX_COST = 0.7;
+/** In `copy: 'ignore'`, two texts whose heights or type sizes differ by more than this ratio
+ *  are different slots. One step of a type scale up to 1.333 (ratio 0.75+) is a size FINDING
+ *  within one slot; two steps even of 1.2 (0.69) is a different role — a title, not the meta
+ *  line under it. */
+export const SLOT_MIN_SHAPE = 0.74;
+
+export function matchElements(
+  design: DesignElement[],
+  build: DesignElement[],
+  viewport: Viewport,
+  opts: MatchOptions = {},
+): MatchResult {
+  const ignoreCopy = opts.copy === 'ignore';
   const diag = Math.hypot(viewport.width, viewport.height) || 1;
 
   // 1. Text, and controls that carry a label: identity is the words. Identical text first —
@@ -154,12 +177,12 @@ export function matchElements(design: DesignElement[], build: DesignElement[], v
 
   // 2. Split and joined text, BEFORE fuzzy pairing — otherwise one half of a split heading
   //    pairs with the whole as a "wrong copy" and the other half reads as extra.
-  const splits = composites(restD, restB).map((c) => ({ d: c.whole, parts: c.parts }));
+  const splits = (ignoreCopy ? [] : composites(restD, restB)).map((c) => ({ d: c.whole, parts: c.parts }));
   const splitParts = new Set(splits.flatMap((s) => s.parts));
   const splitWholes = new Set(splits.map((s) => s.d));
   restD = restD.filter((d) => !splitWholes.has(d));
   restB = restB.filter((b) => !splitParts.has(b));
-  const merges = composites(restB, restD).map((c) => ({ b: c.whole, parts: c.parts }));
+  const merges = (ignoreCopy ? [] : composites(restB, restD)).map((c) => ({ b: c.whole, parts: c.parts }));
   const mergeParts = new Set(merges.flatMap((m) => m.parts));
   const mergeWholes = new Set(merges.map((m) => m.b));
   restD = restD.filter((d) => !mergeParts.has(d));
@@ -178,7 +201,34 @@ export function matchElements(design: DesignElement[], build: DesignElement[], v
     if (far >= 1 && s < LOOSE_FAR_SIMILARITY) return FORBIDDEN;
     return 1 - s + 0.3 * far;
   };
-  const t = pairUp(restD, restB, textCost, 1.3);
+  /* Layout mode: a slot is a slot whatever it says. "Piano 1 · Wednesday" in the design and
+     "Grade 2 Theory" in the build are the same heading if they sit in the same place at the
+     same size; what they say is the data. Distance dominates, so a column of rows pairs row
+     by row rather than by length of text. */
+  /* A slot is the same slot only when it is the same SHAPE of thing in about the same PLACE.
+     Each refusal below was a pair a real run made — a 14px line with the 52px avatar initial
+     beside it, a 30px heading with the 15px meta line under it, two same-size labels on
+     opposite sides of the page — and then reported as wrong size, colour and weight: findings
+     about the pairing, not about the build. Unpaired, they read as what they are: a slot the
+     build lacks and one it added. */
+  const slotCost = (d: DesignElement, b: DesignElement) => {
+    if (!d.box || !b.box) return FORBIDDEN;
+    const near = distance(d, b, diag) * 6;
+    if (near >= 1) return FORBIDDEN; // more than a sixth of the screen away
+    const hd = d.box.h;
+    const hb = b.box.h;
+    const hSim = Math.max(hd, hb) > 0 ? Math.min(hd, hb) / Math.max(hd, hb) : 1;
+    const fd = d.style?.fontSize ?? 0;
+    const fb = b.style?.fontSize ?? 0;
+    const fSim = Math.max(fd, fb) > 0 ? Math.min(fd, fb) / Math.max(fd, fb) : 1;
+    if (hSim < SLOT_MIN_SHAPE || fSim < SLOT_MIN_SHAPE) return FORBIDDEN;
+    return 0.6 * near + 0.15 * (1 - hSim) + 0.15 * (1 - fSim) + 0.1 * (d.kind === b.kind ? 0 : 1);
+  };
+  /* Layout mode pairs at least what strict pairs: similar words first, anywhere on the page
+     (the words are simply not reported), then what is left by slot. */
+  const byWords = pairUp(restD, restB, textCost, 1.3);
+  const t = ignoreCopy ? pairUp(byWords.restD, byWords.restB, slotCost, SLOT_MAX_COST) : byWords;
+  if (ignoreCopy) pairs.push(...byWords.pairs);
   pairs.push(...t.pairs);
   const textMissing = t.restD;
   const textExtra = t.restB;

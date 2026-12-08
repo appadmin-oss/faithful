@@ -6,7 +6,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
-import type { AuditFacts, Rendered, RenderTarget } from '@faithful/core';
+import { type AuditFacts, describeSteps, type Rendered, type RenderTarget, type Step } from '@faithful/core';
 import type { DesignElement, Region, Screen, Viewport } from '@faithful/spec';
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core';
 import { auditProbe } from './audit-probe.js';
@@ -96,6 +96,7 @@ export class Renderer {
       colorScheme: opts.colorScheme ?? 'light',
       locale: 'en-GB',
       timezoneId: 'UTC',
+      ...(target.storageState ? { storageState: target.storageState } : {}),
     });
     const timeout = opts.timeoutMs ?? 30_000;
     ctx.setDefaultTimeout(timeout);
@@ -105,6 +106,7 @@ export class Renderer {
       await this.load(page, target, timeout);
       await page.addStyleTag({ content: FREEZE }).catch(() => undefined);
       if (target.readyWhen) await page.waitForFunction(target.readyWhen, undefined, { timeout }).catch(() => undefined);
+      if (target.steps?.length) await runSteps(page, target.steps, timeout);
       await page.evaluate(() => document.fonts?.ready.then(() => undefined)).catch(() => undefined);
       // Two frames for layout that settles after fonts (a ResizeObserver, a measured header).
       await page.evaluate(
@@ -113,7 +115,12 @@ export class Renderer {
       const raw: RawPage = await page.evaluate(extractPage, {
         ignore: opts.ignore ?? [],
         max: opts.maxElements ?? 4000,
+        ...(target.scope ? { scope: target.scope } : {}),
       });
+      if (raw.scopeMissing)
+        throw new BrowserError(
+          `scope "${target.scope}" matches nothing on ${screenId}: check the selector, or the steps that reach that state`,
+        );
       if (opts.fonts !== false) await this.drawnFonts(page, raw);
       if (opts.screenshot)
         await page.screenshot({ path: opts.screenshot, fullPage: true, animations: 'disabled', caret: 'hide' });
@@ -290,6 +297,54 @@ export function toScreen(raw: RawPage, viewport: Viewport, screenId: string): Sc
   });
   const regions: Region[] = raw.regions.map((g) => ({ id: g.id, name: g.name, box: g.box }));
   const screen: Screen = { id: screenId, name: screenId, viewport, elements, regions, pageHeight: raw.pageHeight };
+  if (raw.pageWidth !== undefined) screen.pageWidth = raw.pageWidth;
   if (raw.fontFaces.length) screen.fontFaces = raw.fontFaces;
   return screen;
+}
+
+const settle = (page: Page) =>
+  page
+    .evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+    .catch(() => undefined);
+
+/**
+ * Bring the page to the state being compared. Each step must SUCCEED: a click on nothing or
+ * a wait that never resolves stops the run with the step named, because comparing the wrong
+ * screen produces a page of confident nonsense.
+ */
+export async function runSteps(page: Page, steps: Step[], timeout: number): Promise<void> {
+  for (const [i, st] of steps.entries()) {
+    const at = `step ${i + 1}`;
+    try {
+      if ('hash' in st) {
+        await page.evaluate((h) => {
+          location.hash = h;
+        }, st.hash);
+        await page.waitForLoadState('load', { timeout });
+      } else if ('click' in st) await page.locator(st.click).first().click({ timeout });
+      else if ('hover' in st) await page.locator(st.hover).first().hover({ timeout });
+      else if ('wait' in st) await page.locator(st.wait).first().waitFor({ state: 'visible', timeout });
+      else await page.waitForTimeout(st.waitMs);
+    } catch (e) {
+      // Name the step as it was written, and say WHY: a selector that matches nothing is a
+      // wrong selector (or a wrong screen); one that matches but stays hidden is a state the
+      // earlier steps did not reach. Playwright's own message only says it timed out.
+      const sel = 'click' in st ? st.click : 'hover' in st ? st.hover : 'wait' in st ? st.wait : '';
+      let why = (e as Error).message.split('\n')[0] ?? '';
+      if (sel) {
+        const n = await page
+          .locator(sel)
+          .count()
+          .catch(() => -1);
+        if (n === 0) why = `nothing on the page matches "${sel}"`;
+        else if (n > 0 && /Timeout/.test(why))
+          why = `"${sel}" matches ${n} element${n === 1 ? '' : 's'}, none visible and ready in time`;
+      }
+      throw new BrowserError(`${at} (${describeSteps([st])}) failed: ${why}`);
+    }
+    await settle(page);
+  }
+  // Whatever the steps started (a fetch, a repaint) gets the network and two frames to finish.
+  await page.waitForLoadState('networkidle', { timeout: Math.min(timeout, 5000) }).catch(() => undefined);
+  await settle(page);
 }

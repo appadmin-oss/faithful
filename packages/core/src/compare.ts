@@ -125,7 +125,7 @@ const within = (a: number, b: number, abs: number, pct = 0, of = 0): boolean =>
  */
 export function isPageFrame(e: DesignElement, s: Screen): boolean {
   if (!e.box || e.text) return false;
-  const pageW = s.viewport.width;
+  const pageW = s.pageWidth ?? s.viewport.width;
   const pageH = Math.max(
     s.pageHeight ?? 0,
     s.viewport.height,
@@ -149,7 +149,8 @@ export function compareScreens(design: Screen, build: Screen, cfg: FaithfulConfi
     findings.push(f);
   };
 
-  const m = matchElements(design.elements, build.elements, build.viewport);
+  const layout = cfg.match === 'layout';
+  const m = matchElements(design.elements, build.elements, build.viewport, { copy: layout ? 'ignore' : 'compare' });
   const position: Tally = { ok: 0, total: 0 };
   const text: Tally = { ok: 0, total: 0 };
   const color: Tally = { ok: 0, total: 0 };
@@ -298,7 +299,7 @@ export function compareScreens(design: Screen, build: Screen, cfg: FaithfulConfi
     const isText = !!p.d.text && p.d.kind === 'text';
     // Different words are a different width: that is the copy finding, reported on its own.
     // Only the height is judged then — a line that wraps, or a size that changed, still shows.
-    const reworded = isText && !!p.b.text && compareCopy(p.d.text as string, p.b.text) === 'mismatch';
+    const reworded = isText && !!p.b.text && (layout || compareCopy(p.d.text as string, p.b.text) === 'mismatch');
     const wOk = reworded
       ? true
       : isText
@@ -358,7 +359,8 @@ export function compareScreens(design: Screen, build: Screen, cfg: FaithfulConfi
       color.total++;
       color.ok++;
     }
-    if (p.d.text && p.b.text) {
+    // Layout mode: the words are data. Not compared, and not counted as matching either.
+    if (p.d.text && p.b.text && !layout) {
       text.total++;
       const c = compareCopy(p.d.text, p.b.text);
       if (c === 'exact') text.ok++;

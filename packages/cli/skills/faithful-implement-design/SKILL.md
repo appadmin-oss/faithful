@@ -37,6 +37,12 @@ Then verify, at the design's own size, and fix before moving on — drift compou
 npx @faithful/cli verify <design> --build <url-or-file>
 ```
 
+A prototype that shows every screen in one page needs the screen and the region named:
+`--design-state "#<screen>" --design-scope <main-selector>` (and `--auth` for a signed-in
+build). Where the build shows real records and the design sample ones, add `--match layout`
+— and still check the copy that is NOT data (labels, headings, buttons) by eye or with a
+strict run on a fixture.
+
 Fix errors (E) first: missing elements, copy, sizes. Position findings are often symptoms of a
 size above them. Re-run until `faithful PASS`; paste that line in your report.
 

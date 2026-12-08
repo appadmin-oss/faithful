@@ -82,6 +82,9 @@ export interface Screen {
   referenceImage?: string;
   /** Full height of the page or frame, when it scrolls. */
   pageHeight?: number;
+  /** Width of the region read, when the screen is one region of a page (`--scope`); a frame
+   *  filling the region is the page's frame. Absent means the viewport's width. */
+  pageWidth?: number;
   /** Families the page declares as web fonts (@font-face), so a failed load can be told apart. */
   fontFaces?: string[];
 }

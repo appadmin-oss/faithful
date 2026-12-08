@@ -23,8 +23,21 @@ npx @faithful/cli verify <design> --build <url-or-file> [--viewports 1440x900,39
 - The output is a verdict line and the worst findings, each with one fix. Fix errors (E) first.
 - `npx @faithful/cli explain F3` for one finding; `--all` for every one. Full JSON: .faithful/last.json.
 - Re-run until it prints `faithful PASS`. Paste that line in your report as proof.
+- A prototype that holds every screen in one page, an app shell the design lacks, a page
+  behind sign-in, sample data: see "Getting both sides to the same screen" below.
 - "(indicative)" means the design could not be placed (tokens, a copy deck, an image without a
   sidecar): say so in your report rather than claiming a match.
+
+## Getting both sides to the same screen
+
+- `--design-state "#teach/today; click: [data-tab=plan]; wait: .ready"` drives a one-page
+  prototype to the screen (`--build-state`, or `--state` for both). Steps: `#hash`,
+  `click:`, `hover:`, `wait: <selector|ms>`. A step that fails stops the run with exit 2.
+- `--design-scope main --build-scope "#main"` compares one region, so a prototype's
+  switcher or an app's chrome is not counted. Boxes are measured from the region.
+- `--auth state.json` (Playwright storage state) for a page behind sign-in.
+- `--match layout` when the build shows live data and the design sample data: geometry,
+  type and colour still judged, the words not. Say so in your report; copy is unchecked.
 
 ## A page with no design (or before calling any UI done)
 
