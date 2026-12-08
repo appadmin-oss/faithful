@@ -97,6 +97,16 @@ describe('a scoped screen', () => {
     s.pageHeight = 844;
     expect(isPageFrame(frame, s)).toBe(true);
   });
+
+  it('a short region is its own page: its ground is a frame though the viewport is taller', () => {
+    const s = screen([box('ground', 0, 0, 500, 95), text('h', 'Choose your plan', 40, 40, 200, 30)]);
+    s.viewport = { width: 800, height: 600 };
+    s.pageWidth = 500;
+    s.pageHeight = 95;
+    const g = s.elements[0];
+    if (!g) throw new Error('fixture');
+    expect(isPageFrame(g, s)).toBe(true);
+  });
 });
 
 describe('match: layout pairs at least what strict pairs', () => {
@@ -147,6 +157,16 @@ describe('match: layout does not force unrelated slots together', () => {
     expect(kinds(d, oneStep)).toContain('font-size');
     expect(kinds(d, oneStep)).not.toContain('missing');
     expect(kinds(d, twoSteps).sort()).toEqual(['extra', 'missing']);
+  });
+
+  it('a slot whose words wrap to more lines is still the slot: in layout mode, length is data', () => {
+    // Measured on a phone: the design's job row wraps to three lines of sample text, the
+    // build's to two of live text. Same place, same type size; only the words differ.
+    const d = screen([
+      text('a', 'Log Theory Grade 3 · Wed 25 What was covered', 16, 471, 358, 109, { fontSize: 15, lineHeight: 20 }),
+    ]);
+    const b = screen([text('b', '2 performances to mark', 16, 471, 358, 68, { fontSize: 15, lineHeight: 20 })]);
+    expect(kinds(d, b)).not.toContain('missing');
   });
 
   it('two texts of one size on opposite sides of the page are not one slot', () => {

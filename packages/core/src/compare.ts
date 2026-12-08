@@ -126,9 +126,11 @@ const within = (a: number, b: number, abs: number, pct = 0, of = 0): boolean =>
 export function isPageFrame(e: DesignElement, s: Screen): boolean {
   if (!e.box || e.text) return false;
   const pageW = s.pageWidth ?? s.viewport.width;
+  // A scoped screen's page is the REGION, in both directions: a 95px-tall region on a 600px
+  // viewport has a 95px page, and its ground is its frame.
   const pageH = Math.max(
     s.pageHeight ?? 0,
-    s.viewport.height,
+    s.pageWidth !== undefined ? 0 : s.viewport.height,
     ...s.elements.map((x) => (x.box ? x.box.y + x.box.h : 0)),
   );
   return e.box.x <= 1 && e.box.y <= 1 && e.box.w >= pageW * 0.98 && e.box.h >= pageH * 0.9;

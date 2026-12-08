@@ -8,7 +8,7 @@ what to do next, in order.
 
 - **Code:** `main` on GitHub at [appadmin-oss/faithful](https://github.com/appadmin-oss/faithful).
   Apache-2.0, copyright 2026 Afrovanguard (`LICENSE`, `NOTICE`).
-- **Health:** `pnpm install && pnpm check` → lint clean, build, 166 tests, selftest — all green.
+- **Health:** `pnpm install && pnpm check` → lint clean, build, 171 tests, selftest — all green.
   Node 22.12+ and any Chromium (`node packages/cli/dist/bin.js doctor` says which it found).
 - **Not published to npm.** The scope `@faithful` must be created on npmjs.com first. The
   unscoped name `faithful` belongs to an unrelated package: never tell anyone to run
@@ -169,6 +169,14 @@ then breadth.
   has no `<main>` — find the real content pane in the rendered DOM, not in the source, whose
   `<main>` tags were inside template strings. A failed step now says whether nothing matched
   or something matched but stayed hidden; it used to print the step as JSON after 30s.
+- Second dogfood (building MAM's instructor Today to its prototype, to PASS): four more.
+  A text block's style is read from the element drawing MOST of its characters (`drawnBy`),
+  not the block — a meta line wholly inside an accent span compared as the paragraph's grey.
+  A transparent scoped region reports the ground it shows as a frame (`… (ground)`), so
+  light cells on a grey page and on a white one compare differently — the cells had all but
+  vanished and nothing said so. A scoped screen's frame is judged against the region's
+  height too, not the viewport's. And in layout mode, two same-width texts that differ only
+  in how many lines they wrap to are one slot: length is data there.
 - A scope that matches nothing, or a step that fails, must stay exit 2. Comparing an empty
   region, or the screen before the click, "passes" against nothing and reads as proof.
 

@@ -128,6 +128,40 @@ describe('capture', () => {
   });
 });
 
+describe('capture: the style text is drawn in', () => {
+  it('reads the colour, size and weight of what draws the glyphs, not of the block around them', async () => {
+    // Found in a real build: a meta line whose words all sat in an accent span read as the
+    // paragraph's muted grey, so a wrong colour on screen compared as right.
+    const s = await r.capture(
+      {
+        html: page(
+          '<p style="color:#777;font-size:14px;margin:0"><span style="color:#e2650f;font-weight:700;font-size:16px">Tue 8 Dec · 4:00 PM</span></p>',
+        ),
+      },
+      vp,
+      's',
+    );
+    const t = s.elements.find((e) => e.kind === 'text' && e.text === 'Tue 8 Dec · 4:00 PM');
+    expect(t?.style?.color).toBe('rgb(226, 101, 15)');
+    expect(t?.style?.fontWeight).toBe(700);
+    expect(t?.style?.fontSize).toBe(16);
+  });
+
+  it('keeps the block style when most of the words are its own', async () => {
+    const s = await r.capture(
+      {
+        html: page(
+          '<p style="color:#777;margin:0">Due on <b style="color:#000">Friday</b> before the class starts</p>',
+        ),
+      },
+      vp,
+      's',
+    );
+    const t = s.elements.find((e) => e.kind === 'text' && /Due on/.test(e.text ?? ''));
+    expect(t?.style?.color).toBe('rgb(119, 119, 119)');
+  });
+});
+
 describe('capture: states and regions', () => {
   // A one-page prototype: the screen shown depends on the hash, like a design that holds
   // every screen behind a view switcher.
@@ -176,6 +210,19 @@ describe('capture: states and regions', () => {
     expect(s.elements.some((e) => e.kind === 'text' && e.text === 'Far down')).toBe(true);
     expect(s.pageHeight).toBeGreaterThanOrEqual(1500);
     expect(s.pageWidth).toBe(vp.width - 256);
+  });
+
+  it('reports the ground a transparent region shows, so cells on grey and on white differ', async () => {
+    const on = (bg: string) =>
+      page(
+        `<div id="m" style="padding:20px"><div style="width:80px;height:80px;background:#f7f6f3"></div></div>`,
+        `body{background:${bg}}`,
+      );
+    const grey = await r.capture({ html: on('#f1f3f6'), scope: '#m' }, vp, 's');
+    const white = await r.capture({ html: on('#ffffff'), scope: '#m' }, vp, 's');
+    const ground = (x: typeof grey) => x.elements.find((e) => e.id.endsWith('(ground)'))?.style?.background;
+    expect(ground(grey)).toBe('rgb(241, 243, 246)');
+    expect(ground(white)).toBe('rgb(255, 255, 255)');
   });
 
   it('stops, naming the step, when a step cannot be done', async () => {

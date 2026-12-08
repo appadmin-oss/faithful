@@ -221,7 +221,16 @@ export function matchElements(
     const fd = d.style?.fontSize ?? 0;
     const fb = b.style?.fontSize ?? 0;
     const fSim = Math.max(fd, fb) > 0 ? Math.min(fd, fb) / Math.max(fd, fb) : 1;
-    if (hSim < SLOT_MIN_SHAPE || fSim < SLOT_MIN_SHAPE) return FORBIDDEN;
+    /* Height is the WORDS' doing when both fill one column and either wraps: a job row of
+       three lines of sample text and one of two lines of live text are one slot (measured on
+       a phone). Width must agree for that, which is what keeps a 14px line away from the
+       52px avatar initial beside it. */
+    const lines = (e: DesignElement, h: number) => h / (e.style?.lineHeight || (e.style?.fontSize ?? 16) * 1.3);
+    const wd = d.box.w;
+    const wb = b.box.w;
+    const wSim = Math.max(wd, wb) > 0 ? Math.min(wd, wb) / Math.max(wd, wb) : 1;
+    const wraps = wSim >= 0.9 && Math.max(lines(d, hd), lines(b, hb)) >= 1.8;
+    if ((!wraps && hSim < SLOT_MIN_SHAPE) || fSim < SLOT_MIN_SHAPE) return FORBIDDEN;
     return 0.6 * near + 0.15 * (1 - hSim) + 0.15 * (1 - fSim) + 0.1 * (d.kind === b.kind ? 0 : 1);
   };
   /* Layout mode pairs at least what strict pairs: similar words first, anywhere on the page

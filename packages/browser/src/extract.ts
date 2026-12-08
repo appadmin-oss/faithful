@@ -150,6 +150,28 @@ export function extractPage(opts: { ignore: string[]; max: number; scope?: strin
     Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent ?? '').trim() !== '');
   const isBlock = (cs: CSSStyleDeclaration) => !/^inline/.test(cs.display) && cs.display !== 'contents';
 
+  /* The element that draws most of a block's visible characters. A paragraph whose words all
+     sit in one span is drawn in the SPAN's colour, size and weight, and reading the paragraph's
+     instead compared a wrong colour on screen as right (found on a real build). */
+  const drawnBy = (el: Element): Element => {
+    const count = new Map<Element, number>();
+    const walk = (n: Node) => {
+      if (n.nodeType === 3) {
+        const len = (n.textContent ?? '').trim().length;
+        const parent = n.parentElement;
+        if (len && parent) count.set(parent, (count.get(parent) ?? 0) + len);
+        return;
+      }
+      if (n.nodeType !== 1 || shownText(n) === '') return;
+      for (const k of Array.from(n.childNodes)) walk(k);
+    };
+    walk(el);
+    let best: Element = el;
+    let most = -1;
+    for (const [k, v] of count) if (v > most || (v === most && k === el)) [best, most] = [k, v];
+    return best;
+  };
+
   const textStyle = (cs: CSSStyleDeclaration) => {
     const st: Record<string, string | number> = {
       color: cs.color,
@@ -303,7 +325,7 @@ export function extractPage(opts: { ignore: string[]; max: number; scope?: strin
           kind: 'text',
           text,
           box: { x: rr.left + sx, y: rr.top + sy, w: rr.width, h: rr.height },
-          style: textStyle(cs),
+          style: textStyle(styleOf(drawnBy(el))),
         };
         if (el.children.length === 0) e.leaf = true;
         const reg = regionOf(el);
@@ -356,6 +378,28 @@ export function extractPage(opts: { ignore: string[]; max: number; scope?: strin
       if (role) e.role = role;
       out.push(e);
     }
+  }
+
+  /* A region that paints nothing shows the ground of whatever is behind it — the page's grey,
+     an app shell's white — and what sits on that ground is judged against it by the eye: light
+     cells on a white page and the same cells on a grey one are different designs. So a
+     transparent region reports that ground as its frame; the two sides' frames pair, and their
+     backgrounds compare (found on a real build, where the cells all but vanished). */
+  if (root && rootBox && transparent(getComputedStyle(root).backgroundColor)) {
+    let ground = 'rgb(255, 255, 255)';
+    for (let a = root.parentElement; a; a = a.parentElement) {
+      const bg = getComputedStyle(a).backgroundColor;
+      if (!transparent(bg)) {
+        ground = bg;
+        break;
+      }
+    }
+    out.unshift({
+      id: `${cssPath(root)} (ground)`,
+      kind: 'box',
+      box: { x: 0, y: 0, w: rootBox.width, h: Math.max(rootBox.height, root.scrollHeight) },
+      style: { background: ground },
+    });
   }
 
   const regions = Array.from(document.querySelectorAll(LANDMARK))
